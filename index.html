@@ -1,0 +1,615 @@
+<!DOCTYPE html>
+<html lang="es">
+<head>
+    <meta charset="UTF-8">
+    <meta name="viewport" content="width=device-width, initial-scale=1.0, user-scalable=no">
+    <title>SmartPOS · Escanear NOMBRE con OCR</title>
+    <style>
+        * {
+            box-sizing: border-box;
+            font-family: system-ui, 'Segoe UI', 'Roboto', sans-serif;
+        }
+        :root {
+            --bg: #f0f2f5;
+            --card: white;
+            --primary: #1e3c72;
+            --success: #15803d;
+            --warning: #e67e22;
+            --danger: #dc2626;
+        }
+        body {
+            background: var(--bg);
+            margin: 0;
+            padding: 20px;
+            min-height: 100vh;
+            display: flex;
+            justify-content: center;
+            align-items: center;
+        }
+        body.dark {
+            --bg: #0f172a;
+            --card: #1e293b;
+            --text: #e2e8f0;
+            --primary: #3b82f6;
+        }
+        .pos-container {
+            max-width: 1500px;
+            width: 100%;
+            background: var(--card);
+            border-radius: 32px;
+            box-shadow: 0 20px 35px -12px rgba(0,0,0,0.3);
+            overflow: hidden;
+        }
+        .header {
+            background: var(--primary);
+            color: white;
+            padding: 20px 28px;
+            display: flex;
+            justify-content: space-between;
+            align-items: center;
+            flex-wrap: wrap;
+            gap: 15px;
+        }
+        .header h1 { margin: 0; font-size: 1.7rem; }
+        .theme-toggle {
+            background: rgba(255,255,255,0.2);
+            border: none;
+            border-radius: 40px;
+            padding: 8px 16px;
+            color: white;
+            cursor: pointer;
+            font-weight: bold;
+        }
+        .main-panel {
+            display: flex;
+            flex-wrap: wrap;
+            gap: 24px;
+            padding: 24px;
+        }
+        .camera-section, .cart-section {
+            background: var(--card);
+            border-radius: 28px;
+            box-shadow: 0 4px 12px rgba(0,0,0,0.05);
+            padding: 20px;
+        }
+        .camera-section { flex: 2; min-width: 280px; }
+        .cart-section { flex: 1.2; min-width: 280px; display: flex; flex-direction: column; }
+        .video-wrapper {
+            background: #000;
+            border-radius: 20px;
+            overflow: hidden;
+            aspect-ratio: 4/3;
+            margin-bottom: 16px;
+            position: relative;
+        }
+        video { width: 100%; height: 100%; object-fit: cover; }
+        .scan-status {
+            background: #eef2ff;
+            padding: 10px 16px;
+            border-radius: 40px;
+            font-size: 0.85rem;
+            display: flex;
+            justify-content: space-between;
+            flex-wrap: wrap;
+        }
+        .cart-header {
+            padding: 12px 0;
+            font-weight: bold;
+            font-size: 1.2rem;
+            display: flex;
+            justify-content: space-between;
+            border-bottom: 1px solid #ddd;
+        }
+        .cart-items { flex: 1; overflow-y: auto; max-height: 400px; }
+        .cart-item {
+            display: flex;
+            justify-content: space-between;
+            padding: 12px 0;
+            border-bottom: 1px solid #e2e8f0;
+            align-items: center;
+        }
+        .item-actions { display: flex; gap: 8px; align-items: center; }
+        .btn-icon {
+            width: 28px; height: 28px;
+            border-radius: 30px;
+            background: #e2e8f0;
+            border: none;
+            cursor: pointer;
+            font-weight: bold;
+        }
+        .cart-footer {
+            padding: 20px 0 0;
+            border-top: 2px dashed #cbd5e1;
+            margin-top: 10px;
+        }
+        .total-row {
+            display: flex;
+            justify-content: space-between;
+            font-size: 1.5rem;
+            font-weight: 800;
+            margin-bottom: 16px;
+        }
+        .action-buttons { display: flex; gap: 12px; }
+        .btn-primary, .btn-secondary, .btn-warning {
+            flex: 1;
+            padding: 12px;
+            border-radius: 60px;
+            font-weight: bold;
+            border: none;
+            cursor: pointer;
+            text-align: center;
+        }
+        .btn-primary { background: var(--success); color: white; }
+        .btn-secondary { background: #475569; color: white; }
+        .btn-warning { background: var(--warning); color: white; }
+        .admin-panel {
+            margin-top: 20px;
+            padding: 16px;
+            background: #f8fafc;
+            border-radius: 24px;
+        }
+        .admin-title { font-weight: bold; margin-bottom: 12px; cursor: pointer; display: flex; gap: 8px; align-items: center; }
+        .admin-content { display: none; flex-direction: column; gap: 12px; }
+        .admin-content.open { display: flex; }
+        input, select { padding: 10px; border-radius: 40px; border: 1px solid #cbd5e1; }
+        .product-row { display: flex; gap: 8px; flex-wrap: wrap; align-items: center; justify-content: space-between; }
+        .mode-add-active {
+            background: #fef9e3;
+            border-left: 6px solid var(--warning);
+            padding: 8px 12px;
+            border-radius: 20px;
+            margin-top: 10px;
+            font-weight: bold;
+        }
+        .ocr-loading {
+            display: inline-block;
+            width: 20px;
+            height: 20px;
+            border: 3px solid #f3f3f3;
+            border-top: 3px solid var(--warning);
+            border-radius: 50%;
+            animation: spin 1s linear infinite;
+        }
+        @keyframes spin { 0% { transform: rotate(0deg); } 100% { transform: rotate(360deg); } }
+        @media (max-width: 780px) { .main-panel { flex-direction: column; } }
+    </style>
+    <!-- Cargar Tesseract.js para OCR -->
+    <script src="https://cdn.jsdelivr.net/npm/tesseract.js@5/dist/tesseract.min.js"></script>
+</head>
+<body>
+<div class="pos-container">
+    <div class="header">
+        <h1>📸 SmartPOS · OCR para nombres</h1>
+        <button class="theme-toggle" id="themeToggle">🌙 Modo oscuro</button>
+    </div>
+    <div class="main-panel">
+        <div class="camera-section">
+            <div class="video-wrapper"><video id="video" autoplay playsinline muted></video></div>
+            <div class="scan-status">
+                <span>📡 <span id="camStatus">Iniciando...</span></span>
+                <span>🔖 Último: <span id="lastBarcode">—</span></span>
+            </div>
+            <div class="fallback-input" style="display: flex; gap: 8px; margin: 12px 0;">
+                <input type="text" id="manualBarcode" placeholder="Código manual" style="flex:1">
+                <button id="manualAddBtn" class="btn-secondary" style="padding:8px 16px;">➕</button>
+            </div>
+            <div id="supportMsg" style="display:none; background:#fee2e2; padding:8px; border-radius:16px;"></div>
+            <div id="addModeStatus" class="mode-add-active" style="display:none;">
+                🔘 MODO AGREGAR (código de barras) activado: escanea un código para registrar producto.
+            </div>
+            <div id="ocrStatus" style="background:#fff3e0; padding:8px; border-radius:16px; margin-top:8px; display:none;"></div>
+        </div>
+        <div class="cart-section">
+            <div class="cart-header"><span>🛒 Carrito</span><span id="itemCount">0</span></div>
+            <div class="cart-items" id="cartItemsList"><div style="padding:32px; text-align:center;">Sin productos</div></div>
+            <div class="cart-footer">
+                <div class="total-row"><span>TOTAL</span><span id="totalAmount">$0.00</span></div>
+                <div class="action-buttons">
+                    <button id="checkoutBtn" class="btn-primary">💵 Cobrar</button>
+                    <button id="clearCartBtn" class="btn-secondary">🗑️ Limpiar</button>
+                </div>
+            </div>
+        </div>
+    </div>
+    <div class="admin-panel">
+        <div class="admin-title" id="adminToggle">🛠️ Administrar productos (click) ▼</div>
+        <div id="adminContent" class="admin-content">
+            <div style="display: flex; gap: 8px; flex-wrap: wrap; align-items: center;">
+                <input type="text" id="newCode" placeholder="Código de barras" style="flex:2">
+                <input type="text" id="newName" placeholder="Nombre" style="flex:3">
+                <input type="number" id="newPrice" placeholder="Precio" step="0.01" style="flex:1">
+                <button id="addProductBtn" class="btn-primary">➕ Agregar manual</button>
+                <button id="enableAddModeBtn" class="btn-warning">📷 Escanear código</button>
+                <button id="ocrAddBtn" class="btn-warning" style="background:#2c3e50;">📖 Escanear NOMBRE (OCR)</button>
+                <button id="disableAddModeBtn" class="btn-secondary" style="display:none;">❌ Cancelar modo código</button>
+            </div>
+            <div id="productListAdmin" style="max-height: 150px; overflow-y: auto; margin-top: 8px;"></div>
+        </div>
+    </div>
+</div>
+<script>
+    // ======================== PRODUCTOS ========================
+    let PRODUCTS_DB = new Map();
+    const DEFAULT_PRODUCTS = {
+        "7501025304050": { name: "Coca-Cola 600ml", price: 1.80 },
+        "7804623001124": { name: "Pepsi 600ml", price: 1.70 },
+        "123456789012":   { name: "Galletas Oreo", price: 2.20 },
+        "5901234123457":  { name: "Papas Lays", price: 2.50 },
+        "8412345678901":  { name: "Agua 1L", price: 1.20 }
+    };
+    function loadProducts() {
+        const stored = localStorage.getItem("smartpos_products");
+        if(stored) {
+            try {
+                const obj = JSON.parse(stored);
+                PRODUCTS_DB.clear();
+                for(const [code, data] of Object.entries(obj)) PRODUCTS_DB.set(code, data);
+            } catch(e) {}
+        }
+        if(PRODUCTS_DB.size === 0) {
+            for(const [code, data] of Object.entries(DEFAULT_PRODUCTS)) PRODUCTS_DB.set(code, data);
+            saveProducts();
+        }
+    }
+    function saveProducts() {
+        const obj = Object.fromEntries(PRODUCTS_DB);
+        localStorage.setItem("smartpos_products", JSON.stringify(obj));
+    }
+    function addProduct(code, name, price) {
+        code = code.trim();
+        if(!code || !name || isNaN(price) || price<=0) return false;
+        PRODUCTS_DB.set(code, { name: name.trim(), price: parseFloat(price) });
+        saveProducts();
+        renderAdminProductList();
+        return true;
+    }
+    function deleteProduct(code) {
+        if(PRODUCTS_DB.delete(code)) {
+            saveProducts();
+            renderAdminProductList();
+            cart = cart.filter(item => item.code !== code);
+            renderCart();
+            saveCart();
+            return true;
+        }
+        return false;
+    }
+    function renderAdminProductList() {
+        const container = document.getElementById("productListAdmin");
+        if(!container) return;
+        if(PRODUCTS_DB.size === 0) {
+            container.innerHTML = "<div>No hay productos</div>";
+            return;
+        }
+        let html = "";
+        for(let [code, prod] of PRODUCTS_DB.entries()) {
+            html += `<div class="product-row">
+                        <span style="font-size:0.8rem;"><b>${escapeHtml(code)}</b> ${escapeHtml(prod.name)} $${prod.price.toFixed(2)}</span>
+                        <button class="btn-icon delete-product" data-code="${code}" style="background:#fee2e2;">🗑️</button>
+                    </div>`;
+        }
+        container.innerHTML = html;
+        document.querySelectorAll(".delete-product").forEach(btn => {
+            btn.addEventListener("click", (e) => {
+                const code = btn.getAttribute("data-code");
+                if(confirm(`Eliminar producto ${code}?`)) deleteProduct(code);
+            });
+        });
+    }
+
+    // ======================== CARRITO ========================
+    let cart = [];
+    function renderCart() {
+        const container = document.getElementById("cartItemsList");
+        const itemCountSpan = document.getElementById("itemCount");
+        const totalSpan = document.getElementById("totalAmount");
+        if(!container) return;
+        if(cart.length === 0) {
+            container.innerHTML = `<div style="padding:32px; text-align:center;">📭 Vacío</div>`;
+            itemCountSpan.innerText = "0";
+            totalSpan.innerText = "$0.00";
+            return;
+        }
+        let total = 0, totalItems = 0;
+        let html = "";
+        cart.forEach(item => {
+            const subtotal = item.price * item.quantity;
+            total += subtotal;
+            totalItems += item.quantity;
+            html += `<div class="cart-item">
+                        <div><b>${escapeHtml(item.name)}</b><br><small>$${item.price.toFixed(2)}</small></div>
+                        <div class="item-actions">
+                            <button class="btn-icon" data-action="decr" data-code="${item.code}">−</button>
+                            <span>${item.quantity}</span>
+                            <button class="btn-icon" data-action="incr" data-code="${item.code}">+</button>
+                            <button class="btn-icon" data-action="remove" data-code="${item.code}" style="background:#fee2e2;">✖</button>
+                            <span>$${subtotal.toFixed(2)}</span>
+                        </div>
+                    </div>`;
+        });
+        container.innerHTML = html;
+        itemCountSpan.innerText = totalItems;
+        totalSpan.innerText = `$${total.toFixed(2)}`;
+        document.querySelectorAll(".btn-icon").forEach(btn => {
+            btn.addEventListener("click", (e) => {
+                const action = btn.getAttribute("data-action");
+                const code = btn.getAttribute("data-code");
+                if(action === "incr") updateQuantity(code, 1);
+                else if(action === "decr") updateQuantity(code, -1);
+                else if(action === "remove") removeProductCompletely(code);
+            });
+        });
+    }
+    function updateQuantity(code, delta) {
+        const idx = cart.findIndex(i => i.code === code);
+        if(idx === -1) return;
+        const newQty = cart[idx].quantity + delta;
+        if(newQty <= 0) cart.splice(idx,1);
+        else cart[idx].quantity = newQty;
+        renderCart();
+        saveCart();
+    }
+    function removeProductCompletely(code) {
+        cart = cart.filter(i => i.code !== code);
+        renderCart();
+        saveCart();
+    }
+    function addToCart(barcode) {
+        const prod = PRODUCTS_DB.get(barcode.trim());
+        if(prod) {
+            const existing = cart.find(i => i.code === barcode.trim());
+            if(existing) existing.quantity++;
+            else cart.push({ code: barcode.trim(), name: prod.name, price: prod.price, quantity: 1 });
+            renderCart();
+            saveCart();
+            playBeep(true);
+            return true;
+        }
+        return false;
+    }
+    function saveCart() { localStorage.setItem("smartpos_cart", JSON.stringify(cart)); }
+    function loadCart() {
+        const saved = localStorage.getItem("smartpos_cart");
+        if(saved) { try { cart = JSON.parse(saved); renderCart(); } catch(e){} }
+    }
+    function clearCart() { if(cart.length && confirm("Vaciar carrito?")) { cart=[]; renderCart(); saveCart(); } }
+    function checkout() {
+        if(cart.length===0) { alert("Carrito vacío"); return; }
+        const total = cart.reduce((s,i)=>s+(i.price*i.quantity),0);
+        let metodo = prompt("Monto recibido en efectivo (o escribe 'tarjeta'):", total.toFixed(2));
+        if(metodo === null) return;
+        if(metodo.toLowerCase() === "tarjeta") alert(`💳 Pago con tarjeta aceptado. Total: $${total.toFixed(2)}`);
+        else {
+            let efectivo = parseFloat(metodo);
+            if(isNaN(efectivo)) efectivo = 0;
+            if(efectivo >= total) alert(`💰 Cambio: $${(efectivo-total).toFixed(2)}. Venta completada.`);
+            else { alert("Monto insuficiente. Venta cancelada."); return; }
+        }
+        cart = []; renderCart(); saveCart();
+    }
+    function playBeep(success) {
+        try {
+            const audioCtx = new (window.AudioContext || window.webkitAudioContext)();
+            const oscillator = audioCtx.createOscillator();
+            const gain = audioCtx.createGain();
+            oscillator.connect(gain);
+            gain.connect(audioCtx.destination);
+            oscillator.type = "sine";
+            oscillator.frequency.value = success ? 880 : 440;
+            gain.gain.value = 0.2;
+            oscillator.start();
+            gain.gain.exponentialRampToValueAtTime(0.00001, audioCtx.currentTime + 0.3);
+            oscillator.stop(audioCtx.currentTime + 0.3);
+        } catch(e) { console.log("sin sonido"); }
+    }
+
+    // ======================== MODO AGREGAR CON CÓDIGO DE BARRAS ========================
+    let addModeActive = false;
+
+    async function handleScannedCode(code) {
+        if(addModeActive) {
+            const name = prompt(`📷 Agregar producto con código: ${code}\nNombre del producto:`);
+            if(!name || name.trim() === "") return;
+            let price = parseFloat(prompt(`Precio para "${name.trim()}":`, "0.00"));
+            if(isNaN(price) || price <= 0) return;
+            addProduct(code, name.trim(), price);
+            playBeep(true);
+            alert(`✅ Producto "${name.trim()}" agregado.`);
+            setAddMode(false);
+        } else {
+            const prod = PRODUCTS_DB.get(code);
+            if(prod) addToCart(code);
+            else {
+                const confirmAdd = confirm(`❌ Producto ${code} no registrado.\n¿Deseas agregarlo ahora?`);
+                if(confirmAdd) {
+                    const name = prompt(`Nuevo producto\nNombre para código ${code}:`);
+                    if(name && name.trim()) {
+                        let price = parseFloat(prompt(`Precio para "${name.trim()}":`, "0.00"));
+                        if(!isNaN(price) && price > 0) {
+                            addProduct(code, name.trim(), price);
+                            addToCart(code);
+                        }
+                    }
+                }
+            }
+        }
+    }
+
+    function setAddMode(active) {
+        addModeActive = active;
+        const statusDiv = document.getElementById("addModeStatus");
+        const enableBtn = document.getElementById("enableAddModeBtn");
+        const disableBtn = document.getElementById("disableAddModeBtn");
+        if(active) {
+            statusDiv.style.display = "block";
+            enableBtn.style.display = "none";
+            disableBtn.style.display = "block";
+            document.getElementById("camStatus").innerHTML = "📷 MODO AGREGAR (código) - Escanea código para registrar producto";
+        } else {
+            statusDiv.style.display = "none";
+            enableBtn.style.display = "block";
+            disableBtn.style.display = "none";
+            document.getElementById("camStatus").innerHTML = "📷 Escaneando... (modo venta)";
+        }
+    }
+
+    // ======================== NUEVO: ESCANEAR NOMBRE CON OCR ========================
+    async function scanNameWithOCR() {
+        const ocrStatusDiv = document.getElementById("ocrStatus");
+        ocrStatusDiv.style.display = "block";
+        ocrStatusDiv.innerHTML = `<span class="ocr-loading"></span> Leyendo nombre del producto desde la cámara... Asegúrate de que el texto esté bien iluminado y enfocado.`;
+        
+        try {
+            // Capturar un frame del video
+            const videoElem = document.getElementById("video");
+            if (!videoElem || videoElem.readyState !== 4) {
+                throw new Error("Cámara no lista");
+            }
+            const canvas = document.createElement("canvas");
+            canvas.width = videoElem.videoWidth;
+            canvas.height = videoElem.videoHeight;
+            const ctx = canvas.getContext("2d");
+            ctx.drawImage(videoElem, 0, 0, canvas.width, canvas.height);
+            const imageData = canvas.toDataURL("image/png");
+            
+            // Usar Tesseract.js para OCR
+            const worker = await Tesseract.createWorker('spa'); // idioma español
+            await worker.loadLanguage('spa');
+            await worker.initialize('spa');
+            const { data: { text } } = await worker.recognize(imageData);
+            await worker.terminate();
+            
+            let detectedText = text.trim();
+            if (!detectedText) {
+                ocrStatusDiv.innerHTML = "❌ No se detectó texto. Intenta de nuevo con mejor iluminación.";
+                setTimeout(() => { ocrStatusDiv.style.display = "none"; }, 3000);
+                return;
+            }
+            
+            // Limpiar texto: tomar primera línea o primeras palabras significativas
+            let lines = detectedText.split('\n').filter(l => l.trim().length > 2);
+            let productName = lines.length > 0 ? lines[0].trim() : detectedText.slice(0, 50);
+            // Eliminar caracteres extraños
+            productName = productName.replace(/[^\w\sáéíóúñÑ]/gi, ' ').replace(/\s+/g, ' ').trim();
+            if (productName.length > 60) productName = productName.slice(0, 60);
+            
+            ocrStatusDiv.innerHTML = `📖 Texto detectado: "<strong>${escapeHtml(productName)}</strong>"<br>¿Es correcto? (puedes editarlo)`;
+            
+            // Pedir confirmación/edición del nombre
+            let finalName = prompt("Nombre detectado (edita si es necesario):", productName);
+            if (!finalName || finalName.trim() === "") {
+                ocrStatusDiv.innerHTML = "❌ Operación cancelada.";
+                setTimeout(() => { ocrStatusDiv.style.display = "none"; }, 2000);
+                return;
+            }
+            finalName = finalName.trim();
+            
+            let price = parseFloat(prompt(`Ingresa el PRECIO para "${finalName}":`, "0.00"));
+            if (isNaN(price) || price <= 0) {
+                ocrStatusDiv.innerHTML = "❌ Precio inválido. Producto no agregado.";
+                setTimeout(() => { ocrStatusDiv.style.display = "none"; }, 2000);
+                return;
+            }
+            
+            // Generar un código único basado en el nombre + timestamp (para evitar duplicados)
+            let baseCode = finalName.toLowerCase().replace(/[^a-z0-9]/g, '_').slice(0, 30);
+            let uniqueCode = baseCode + "_" + Date.now();
+            // Si el usuario quiere poner un código manual, se lo ofrecemos
+            let customCode = prompt("Código de barras (opcional, presiona Enter para auto-generar):", uniqueCode);
+            let finalCode = (customCode && customCode.trim()) ? customCode.trim() : uniqueCode;
+            
+            if (addProduct(finalCode, finalName, price)) {
+                ocrStatusDiv.innerHTML = `✅ Producto "${finalName}" agregado con código ${finalCode}.`;
+                playBeep(true);
+                renderAdminProductList();
+            } else {
+                ocrStatusDiv.innerHTML = "❌ Error al guardar el producto.";
+            }
+            setTimeout(() => { ocrStatusDiv.style.display = "none"; }, 3000);
+        } catch (error) {
+            console.error(error);
+            ocrStatusDiv.innerHTML = "⚠️ Error en OCR. Asegúrate de tener conexión a internet (para cargar el modelo) y buena iluminación.";
+            setTimeout(() => { ocrStatusDiv.style.display = "none"; }, 4000);
+        }
+    }
+
+    // ======================== CÁMARA Y BARCODE ========================
+    let barcodeDetector = null, scanningInterval = null, lastScanned="", lastTime=0;
+    const video = document.getElementById("video");
+    async function initScanner() {
+        if(!("BarcodeDetector" in window)) {
+            document.getElementById("supportMsg").style.display="block";
+            document.getElementById("supportMsg").innerHTML="⚠️ Tu navegador no soporta BarcodeDetector. Usa Chrome/Edge.";
+            return false;
+        }
+        try {
+            barcodeDetector = new BarcodeDetector({ formats: ["ean_13","ean_8","upc_a","upc_e","code_128","code_39","code_93","itf","qr_code"] });
+            return true;
+        } catch(e) { return false; }
+    }
+    async function startCamera() {
+        try {
+            const stream = await navigator.mediaDevices.getUserMedia({ video: { facingMode: "environment" } });
+            video.srcObject = stream;
+            await video.play();
+            document.getElementById("camStatus").innerText = "📷 Escaneando...";
+            if(scanningInterval) clearInterval(scanningInterval);
+            scanningInterval = setInterval(scan, 600);
+        } catch(e) {
+            document.getElementById("camStatus").innerText = "❌ Sin cámara";
+        }
+    }
+    async function scan() {
+        if(!barcodeDetector || !video || video.readyState !== 4) return;
+        try {
+            const codes = await barcodeDetector.detect(video);
+            if(codes.length>0) {
+                const code = codes[0].rawValue;
+                const now = Date.now();
+                if(code !== lastScanned && (now-lastTime)>1000) {
+                    lastScanned = code;
+                    lastTime = now;
+                    document.getElementById("lastBarcode").innerText = code;
+                    await handleScannedCode(code);
+                }
+            }
+        } catch(e) {}
+    }
+
+    // ======================== INICIALIZACIÓN ========================
+    function escapeHtml(str) { return str.replace(/[&<>]/g, m=>({'&':'&amp;','<':'&lt;','>':'&gt;'}[m])); }
+    window.onload = async () => {
+        loadProducts();
+        loadCart();
+        renderAdminProductList();
+        const supported = await initScanner();
+        if(supported) await startCamera();
+        else document.getElementById("supportMsg").style.display="block";
+        document.getElementById("checkoutBtn").onclick = checkout;
+        document.getElementById("clearCartBtn").onclick = clearCart;
+        document.getElementById("manualAddBtn").onclick = () => {
+            const code = document.getElementById("manualBarcode").value;
+            if(code) handleScannedCode(code);
+            document.getElementById("manualBarcode").value = "";
+        };
+        document.getElementById("addProductBtn").onclick = () => {
+            const code = document.getElementById("newCode").value;
+            const name = document.getElementById("newName").value;
+            const price = parseFloat(document.getElementById("newPrice").value);
+            if(addProduct(code, name, price)) {
+                document.getElementById("newCode").value="";
+                document.getElementById("newName").value="";
+                document.getElementById("newPrice").value="";
+                alert("Producto agregado manualmente");
+            } else alert("Datos inválidos");
+        };
+        document.getElementById("enableAddModeBtn").onclick = () => setAddMode(true);
+        document.getElementById("disableAddModeBtn").onclick = () => setAddMode(false);
+        document.getElementById("ocrAddBtn").onclick = () => scanNameWithOCR();
+        document.getElementById("themeToggle").onclick = () => document.body.classList.toggle("dark");
+        document.getElementById("adminToggle").onclick = () => document.getElementById("adminContent").classList.toggle("open");
+    };
+    window.onbeforeunload = () => { if(scanningInterval) clearInterval(scanningInterval); if(video.srcObject) video.srcObject.getTracks().forEach(t=>t.stop()); };
+</script>
+</body>
+</html>
